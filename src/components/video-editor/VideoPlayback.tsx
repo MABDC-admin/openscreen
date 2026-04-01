@@ -194,6 +194,7 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 		const onTimeUpdateRef = useRef(onTimeUpdate);
 		const onPlayStateChangeRef = useRef(onPlayStateChange);
 		const videoReadyRafRef = useRef<number | null>(null);
+		const lastWebcamSyncTimeRef = useRef(0);
 
 		const clampFocusToStage = useCallback((focus: ZoomFocus, depth: ZoomDepth) => {
 			return clampFocusToStageUtil(focus, depth, stageSizeRef.current);
@@ -1018,23 +1019,37 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				speedRegions.find(
 					(region) => currentTime * 1000 >= region.startMs && currentTime * 1000 < region.endMs,
 				) ?? null;
-			webcamVideo.playbackRate = activeSpeedRegion ? activeSpeedRegion.speed : 1;
+			const targetRate = activeSpeedRegion ? activeSpeedRegion.speed : 1;
+			// Only update playbackRate when it actually changed to avoid redundant property writes
+			if (webcamVideo.playbackRate !== targetRate) {
+				webcamVideo.playbackRate = targetRate;
+			}
 
 			if (!isPlaying) {
-				webcamVideo.pause();
+				if (!webcamVideo.paused) webcamVideo.pause();
 				if (Math.abs(webcamVideo.currentTime - currentTime) > 0.05) {
 					webcamVideo.currentTime = currentTime;
 				}
 				return;
 			}
 
-			if (Math.abs(webcamVideo.currentTime - currentTime) > 0.15) {
-				webcamVideo.currentTime = currentTime;
+			// Throttle re-sync to at most every 500 ms during playback to avoid 60 fps overhead.
+			// Always re-seek immediately if drift exceeds 150 ms.
+			const drift = Math.abs(webcamVideo.currentTime - currentTime);
+			const now = performance.now();
+			if (drift > 0.15 || now - lastWebcamSyncTimeRef.current > 500) {
+				if (drift > 0.15) {
+					webcamVideo.currentTime = currentTime;
+				}
+				lastWebcamSyncTimeRef.current = now;
 			}
 
-			webcamVideo.play().catch(() => {
-				// Ignore webcam autoplay restoration failures.
-			});
+			// Only call play() when actually paused — avoids redundant play() invocations at 60 fps
+			if (webcamVideo.paused) {
+				webcamVideo.play().catch(() => {
+					// Ignore webcam autoplay restoration failures.
+				});
+			}
 		}, [currentTime, isPlaying, speedRegions, webcamVideoPath]);
 
 		useEffect(() => {
