@@ -57,6 +57,7 @@ export class VideoExporter {
 	private chunkCount = 0;
 	private lastEncoderOutputAt = 0;
 	private fatalEncoderError: Error | null = null;
+	private selectedCodec = "avc1.640033";
 
 	constructor(config: VideoExporterConfig) {
 		this.config = config;
@@ -356,6 +357,12 @@ export class VideoExporter {
 		this.fatalEncoderError = null;
 		let videoDescription: Uint8Array | undefined;
 
+		// Probe for the best-supported H.264 profile. On Windows, Main Profile encodes faster
+		// in software than High Profile due to simpler entropy coding and transform tools.
+		this.selectedCodec = await this.probeCodec(hardwareAcceleration);
+		const isWindows = typeof navigator !== "undefined" && /\bWindows\b/i.test(navigator.userAgent);
+		const isSoftware = hardwareAcceleration === "prefer-software";
+
 		this.encoder = new VideoEncoder({
 			output: (chunk, meta) => {
 				this.lastEncoderOutputAt = Date.now();
@@ -419,12 +426,13 @@ export class VideoExporter {
 		});
 
 		const encoderConfig: VideoEncoderConfig = {
-			codec: this.config.codec || "avc1.640033",
+			codec: this.selectedCodec,
 			width: this.config.width,
 			height: this.config.height,
 			bitrate: this.config.bitrate,
 			framerate: this.config.frameRate,
-			latencyMode: "quality",
+			// Use realtime latency for Windows software encoding to avoid the slow quality-mode pipeline
+			latencyMode: isWindows && isSoftware ? "realtime" : "quality",
 			bitrateMode: "variable",
 			hardwareAcceleration,
 		};
@@ -506,6 +514,27 @@ export class VideoExporter {
 		this.videoColorSpace = undefined;
 		this.lastEncoderOutputAt = 0;
 		this.fatalEncoderError = null;
+	}
+
+	private async probeCodec(hardwareAcceleration: HardwareAcceleration): Promise<string> {
+		if (this.config.codec) return this.config.codec;
+		const isWindows = typeof navigator !== "undefined" && /\bWindows\b/i.test(navigator.userAgent);
+		// On Windows, prefer Main Profile (4d) for faster software encoding; elsewhere try High Profile (64) first.
+		const candidates = isWindows
+			? ["avc1.4d0033", "avc1.640033", "avc1.42e033"]
+			: ["avc1.640033", "avc1.4d0033", "avc1.42e033"];
+		for (const codec of candidates) {
+			const support = await VideoEncoder.isConfigSupported({
+				codec,
+				width: this.config.width,
+				height: this.config.height,
+				bitrate: this.config.bitrate,
+				framerate: this.config.frameRate,
+				hardwareAcceleration,
+			});
+			if (support.supported) return codec;
+		}
+		return "avc1.640033";
 	}
 
 	private getEncoderPreferences(): HardwareAcceleration[] {
