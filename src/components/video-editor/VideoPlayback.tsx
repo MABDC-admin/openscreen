@@ -1252,7 +1252,16 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					onDurationChange={(e) => {
 						onDurationChange(e.currentTarget.duration);
 					}}
-					onError={() => onError("Failed to load video")}
+					onError={(e) => {
+						const vid = e.currentTarget;
+						const mediaErr = vid.error;
+						// MEDIA_ERR_ABORTED (1): user/browser aborted the fetch — not fatal
+						// MEDIA_ERR_DECODE  (3): transient decode glitch during seeks — very common on Windows 11 / Chromium
+						if (!mediaErr) return;
+						if (mediaErr.code === MediaError.MEDIA_ERR_ABORTED) return;
+						if (mediaErr.code === MediaError.MEDIA_ERR_DECODE && isSeekingRef.current) return;
+						onError("Failed to load video");
+					}}
 				/>
 			</div>
 		);
