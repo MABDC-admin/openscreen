@@ -912,17 +912,18 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					focusY: state.focusY,
 				});
 
+				// Snap to previous value when within deadzone to suppress micro-jitter near the target
 				const appliedScale =
 					Math.abs(projectedTransform.scale - prevScale) < ZOOM_SCALE_DEADZONE
-						? projectedTransform.scale
+						? prevScale
 						: projectedTransform.scale;
 				const appliedX =
 					Math.abs(projectedTransform.x - prevX) < ZOOM_TRANSLATION_DEADZONE_PX
-						? projectedTransform.x
+						? prevX
 						: projectedTransform.x;
 				const appliedY =
 					Math.abs(projectedTransform.y - prevY) < ZOOM_TRANSLATION_DEADZONE_PX
-						? projectedTransform.y
+						? prevY
 						: projectedTransform.y;
 
 				const motionIntensity = Math.max(
